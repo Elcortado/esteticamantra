@@ -10,7 +10,7 @@ const maxD=new Date(today);maxD.setDate(maxD.getDate()+CONFIG.diasAdelante);
 let SERVICIOS=CONFIG.servicios,PROS=CONFIG.profesionales;
 const SERVICE_META=Object.fromEntries(CONFIG.servicios.map(s=>[s.n,s]));
 const proDe=id=>PROS.find(p=>p.id===id)||PROS[0];
-let view=new Date(today.getFullYear(),today.getMonth(),1),selD=null,selT=null,selP=null,selE=null,booked={};
+let view=new Date(today.getFullYear(),today.getMonth(),1),selD=null,selT=null,selP=null,selE=null,selTr=null,booked={};
 const demo=firebaseConfig.apiKey.startsWith("TU_");
 let db,F,unsub=null,fbReady=null,tok=0;
 
@@ -38,6 +38,18 @@ if(navToggle&&mainNav){
  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
 }
 
+/* El CTA de reserva siempre debe llevar al calendario, también en el menú móvil. */
+document.querySelectorAll('a[href="#reservas"]').forEach(link=>{
+ link.addEventListener("click",e=>{
+  const reservas=$("#reservas");
+  if(!reservas)return;
+  e.preventDefault();
+  history.pushState(null,"","#reservas");
+  reservas.scrollIntoView({behavior:"smooth",block:"start"});
+  window.setTimeout(()=>reservas.querySelector(".day:not(:disabled)")?.focus(),450);
+ });
+});
+
 /* Contadores que comienzan al entrar en pantalla */
 const counters=[...document.querySelectorAll(".counter")];
 function animateCounter(el){
@@ -50,32 +62,6 @@ if("IntersectionObserver" in window){
  counters.forEach(el=>counterObserver.observe(el));
 }else counters.forEach(animateCounter);
 
-/* Carrusel de packs: autoplay, flechas y puntos */
-const packsCarousel=$("#packsCarousel"),packsTrack=$("#packsTrack"),packsPrev=$("#packsPrev"),packsNext=$("#packsNext"),packsDots=$("#packsDots");
-if(packsCarousel&&packsTrack){
- const packCards=[...packsTrack.children],reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
- let packIndex=0,packTimer=null;
- const visiblePacks=()=>window.innerWidth<=760?1:window.innerWidth<=940?2:3;
- const maxPackIndex=()=>Math.max(0,packCards.length-visiblePacks());
- const updateDots=()=>{
-  const total=maxPackIndex()+1;
-  if(packIndex>=total)packIndex=total-1;
-  packsDots.innerHTML=Array.from({length:total},(_,i)=>`<button type="button" role="tab" aria-label="Ir al grupo ${i+1}" aria-selected="${i===packIndex}" data-slide="${i}"></button>`).join("");
-  packsDots.querySelectorAll("button").forEach(dot=>dot.onclick=()=>{packIndex=Number(dot.dataset.slide);updateCarousel();startPackAuto()});
- };
- const updateCarousel=()=>{
-  const cardWidth=packCards[0]?.getBoundingClientRect().width||0,gap=parseFloat(getComputedStyle(packsTrack).gap)||20;
-  packIndex=Math.min(packIndex,maxPackIndex());packsTrack.style.transform=`translate3d(-${packIndex*(cardWidth+gap)}px,0,0)`;
-  packsPrev.disabled=packIndex===0;packsNext.disabled=packIndex===maxPackIndex();
-  packsDots.querySelectorAll("button").forEach((dot,i)=>dot.setAttribute("aria-selected",String(i===packIndex)));
- };
- const goToPack=index=>{const max=maxPackIndex();packIndex=index>max?0:index<0?max:index;updateCarousel()};
- const startPackAuto=()=>{clearInterval(packTimer);packTimer=null;if(!reduceMotion.matches&&maxPackIndex()>0)packTimer=setInterval(()=>goToPack(packIndex+1),5000)};
- packsPrev.onclick=()=>{goToPack(packIndex-1);startPackAuto()};packsNext.onclick=()=>{goToPack(packIndex+1);startPackAuto()};
- packsCarousel.addEventListener("mouseenter",()=>clearInterval(packTimer));packsCarousel.addEventListener("mouseleave",startPackAuto);packsCarousel.addEventListener("focusin",()=>clearInterval(packTimer));packsCarousel.addEventListener("focusout",e=>{if(!packsCarousel.contains(e.relatedTarget))startPackAuto()});
- updateDots();updateCarousel();startPackAuto();
- window.addEventListener("resize",()=>{updateDots();updateCarousel();startPackAuto()});
-}
 
 /* Consulta personalizada por WhatsApp */
 const consultaForm=$("#consultaForm");
@@ -113,10 +99,27 @@ function cal(){
  $("#prev").disabled=view<=new Date(today.getFullYear(),today.getMonth(),1);
  $("#next").disabled=new Date(y,m+1,1)>maxD;
 }
+const normalizeServiceName=value=>String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+const treatmentGroupsFor=service=>{
+ const wanted=normalizeServiceName(service);
+ if(!wanted||typeof BOOKING_TREATMENTS==="undefined")return[];
+ const match=Object.entries(BOOKING_TREATMENTS).find(([name])=>normalizeServiceName(name)===wanted);
+ return match?match[1]:[];
+};
+function renderTreatmentSelect(){
+ const box=$("#tratamientoBox"),select=$("#tratamientoSelect");
+ if(!box||!select)return;
+ const groups=treatmentGroupsFor(selE);
+ box.classList.toggle("hide",!groups.length);
+ if(!groups.length){select.innerHTML="<option value=\"\">Seleccioná un tratamiento</option>";selTr=null;return}
+ select.innerHTML="<option value=\"\">Seleccioná un tratamiento</option>"+groups.map(group=>`<optgroup label="${group.category}">${group.items.map(item=>`<option value="${item}">${item}</option>`).join("")}</optgroup>`).join("");
+ select.value=selTr||"";
+}
 function slots(){
  if(!selD)return;
  const[y,m,d]=selD.split("-").map(Number),dt=new Date(y,m-1,d),now=new Date(),es=espsDe(dt);
- if(selE&&!es.includes(selE)){selE=selP=selT=null}
+ if(selE&&!es.includes(selE)){selE=selP=selT=selTr=null}
+ renderTreatmentSelect();
  const ps=selE?prosDe(selE,dt):[];
  if(selP&&!ps.some(p=>p.id===selP)){selP=selT=null}
  if(selE&&!selP&&ps.length===1)selP=ps[0].id;
@@ -141,8 +144,8 @@ function refresh(){
  cal();slots();
 }
 function limpiarSel(){
- selD=selT=selE=selP=null;$("#formBox").classList.add("hide");$("#slotHint").classList.remove("hide");
- ["#fechaTxt","#espBox","#proBox","#horBox","#legend"].forEach(s=>$(s).classList.add("hide"));$("#slots").innerHTML="";
+ selD=selT=selE=selP=selTr=null;$("#formBox").classList.add("hide");$("#slotHint").classList.remove("hide");
+ ["#fechaTxt","#espBox","#tratamientoBox","#proBox","#horBox","#legend"].forEach(s=>$(s).classList.add("hide"));$("#slots").innerHTML="";$("#tratamientoSelect").value="";
 }
 
 /* Solo se descargan los turnos ocupados del mes que se está mirando */
@@ -176,12 +179,13 @@ if(demo){
 }
 
 $("#grid").onclick=e=>{const b=e.target.closest(".day");if(!b)return;selD=b.dataset.d;selT=null;$("#formBox").classList.add("hide");$("#okBox").classList.add("hide");refresh()};
-$("#esps").onclick=e=>{const b=e.target.closest("[data-e]");if(!b)return;selE=b.dataset.e;selP=null;selT=null;$("#formBox").classList.add("hide");slots()};
+$("#esps").onclick=e=>{const b=e.target.closest("[data-e]");if(!b)return;selE=b.dataset.e;selP=null;selT=null;selTr=null;$("#formBox").classList.add("hide");slots()};
+$("#tratamientoSelect").onchange=e=>{selTr=e.target.value||null;if(selT){$("#resumen").textContent="Turno de "+selE+": "+fmtF(selD)+" a las "+selT+" h"+(selTr?"\nTratamiento: "+selTr:"")+(PROS.length>1?" con "+proDe(selP).n:"")}};
 $("#pros").onclick=e=>{const b=e.target.closest("[data-p]");if(!b)return;selP=b.dataset.p;selT=null;$("#formBox").classList.add("hide");slots()};
 $("#slots").onclick=e=>{
  const b=e.target.closest("[data-t]");if(!b)return;selT=b.dataset.t;
  $("#okBox").classList.add("hide");$("#formBox").classList.remove("hide");$("#err").classList.add("hide");
- $("#resumen").textContent="Turno de "+selE+": "+fmtF(selD)+" a las "+selT+" h"+(PROS.length>1?" con "+proDe(selP).n:"");
+ $("#resumen").textContent="Turno de "+selE+": "+fmtF(selD)+" a las "+selT+" h"+(selTr?"\nTratamiento: "+selTr:"")+(PROS.length>1?" con "+proDe(selP).n:"");
  slots();$("#formBox").scrollIntoView({behavior:"smooth",block:"nearest"});
 };
 const mover=n=>{view=new Date(view.getFullYear(),view.getMonth()+n,1);limpiarSel();$("#okBox").classList.add("hide");cal();escuchar()};
@@ -189,43 +193,24 @@ $("#prev").onclick=()=>mover(-1);$("#next").onclick=()=>mover(1);
 
 $("#form").onsubmit=async e=>{
  e.preventDefault();
- const f=Object.fromEntries(new FormData(e.target)),btn=$("#enviar"),err=$("#err"),id=idOf(selD,selT,selP);
- const rec={nombre:f.nombre.trim(),telefono:f.telefono.trim(),servicio:selE,comentario:(f.comentario||"").trim(),fecha:selD,hora:selT,pro:selP};
- btn.disabled=true;btn.textContent="Reservando…";err.classList.add("hide");
- try{await guardar(id,rec)}
- catch(x){
-  err.textContent=x.code==="permission-denied"?"Ese horario se acaba de ocupar. Elegí otro, por favor.":"No pudimos guardar el turno. Revisá tu conexión e intentá de nuevo.";
-  err.classList.remove("hide");btn.disabled=false;btn.textContent="Reservar turno";
-  if(x.code==="permission-denied"){booked[id]="pendiente";refresh()}
-  return;
- }
- const msg=`Hola Mantra! Quiero reservar un turno:\n\nNombre: ${rec.nombre}\nTeléfono: ${rec.telefono}\nEspecialidad: ${rec.servicio}\n`+(PROS.length>1?`Profesional: ${proDe(selP).n}\n`:"")+`Fecha: ${fmtF(rec.fecha)}\nHora: ${rec.hora} h\n`+(rec.comentario?`Comentarios: ${rec.comentario}\n`:"")+`\nTurno pendiente de confirmación.`;
+ const f=Object.fromEntries(new FormData(e.target)),btn=$("#enviar"),err=$("#err");
+ if(!selD||!selT||!selP||!selE){err.textContent="Completá día, especialidad, profesional y horario antes de continuar.";err.classList.remove("hide");return}
+ const id=idOf(selD,selT,selP);
+ const rec={nombre:f.nombre.trim(),telefono:f.telefono.trim(),servicio:selE,tratamiento:selTr||"",comentario:(f.comentario||"").trim(),fecha:selD,hora:selT,pro:selP};
+ btn.disabled=true;btn.textContent="Preparando mensaje…";err.classList.add("hide");
+ const msg=`Hola Mantra! Quiero reservar un turno:\n\nNombre: ${rec.nombre}\nTeléfono: ${rec.telefono}\nEspecialidad: ${rec.servicio}\n`+(rec.tratamiento?`Tratamiento: ${rec.tratamiento}\n`:"")+(PROS.length>1?`Profesional: ${proDe(selP).n}\n`:"")+`Fecha: ${fmtF(rec.fecha)}\nHora: ${rec.hora} h\n`+(rec.comentario?`Comentarios: ${rec.comentario}\n`:"")+`\nTurno pendiente de confirmación.`;
  const url=`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(msg)}`;
  $("#waLink").href=url;
+ $("#reservaMensaje").textContent=msg;
  $("#formBox").classList.add("hide");$("#okBox").classList.remove("hide");
+ $("#okBox").scrollIntoView({behavior:"smooth",block:"center"});
  e.target.reset();btn.disabled=false;btn.textContent="Reservar turno";
  booked[id]="pendiente";selT=null;refresh();
- window.open(url,"_blank");
+ guardar(id,rec).catch(()=>{
+  const estado=$("#reservaEstado");
+  if(estado)estado.textContent="Mensaje listo para enviar por WhatsApp. Nuestro equipo confirmará el turno.";
+ });
 };
 $("#otro").onclick=()=>$("#okBox").classList.add("hide");
 
-async function cargarCatalogoPublico(){
- if(demo)return;
- try{
-  await fbReady;
-  const snap=await F.getDoc(F.doc(db,"config","catalogo"));
-  if(!snap.exists())return;
-  const data=snap.data();
-  if(Array.isArray(data.servicios)){
-   const remoto=Object.fromEntries(data.servicios.filter(s=>s&&s.n).map(s=>[String(s.n),s]));
-   SERVICIOS=CONFIG.servicios.map(base=>{
-    const s=remoto[base.n]||{};
-    return {...base,p:String(s.p||base.p||"Consultar"),items:Array.isArray(s.items)?s.items.filter(Boolean).map(String):base.items};
-   });
-  }
-  if(Array.isArray(data.profesionales))PROS=data.profesionales.filter(p=>p&&p.id&&p.n).map(p=>{const clean={id:String(p.id),n:String(p.n)};if(Array.isArray(p.esp)&&p.esp.length)clean.esp=p.esp.filter(Boolean).map(String);return clean});
-  renderServices();refresh();
- }catch(e){/* Se mantiene el catálogo local si Firebase no permite lectura pública. */}
-}
-
-cal();escuchar();cargarCatalogoPublico();
+cal();escuchar();

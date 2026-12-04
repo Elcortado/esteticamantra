@@ -1,6 +1,6 @@
-// Configuración de la web y del panel: horarios, servicios, profesionales, WhatsApp y Firebase.
+// Configuración de la web pública: horarios, servicios, profesionales, WhatsApp y Firebase.
 const CONFIG = {
-  whatsapp: "543625181576", // código de país + número, sin + ni espacios
+  whatsapp: "542994058587", // código de país + número, sin + ni espacios
   duracion: 60, // minutos por turno
   diasAdelante: 60, // cuántos días a futuro se puede reservar
   profesionales: [
@@ -60,7 +60,7 @@ const CONFIG = {
   ],
 };
 
-// Configuración de Firebase compartida por la web (app.js) y el panel (admin.js).
+// Configuración de Firebase para guardar y consultar la disponibilidad de turnos.
 // Pegá acá el firebaseConfig que te da la consola de Firebase.
 const firebaseConfig = {
   apiKey: "AIzaSyDF-3x0QxjwpkP5xbXL7n8n91IGOQ3pK7w",
