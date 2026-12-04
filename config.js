@@ -52,7 +52,7 @@ const CONFIG = {
       slug: "tratamientos-faciales",
       desc: "Limpieza, hidratación y cuidado personalizado para devolverle luminosidad y equilibrio a tu piel.",
       image: "assets/img/limpiezaBasica.jpg",
-      link: "facial.html",
+      link: "tratamientos-faciales.html",
       linkLabel: "Ver tratamientos",
       items: ["Limpieza facial profunda", "Hidratación y peeling", "Radiofrecuencia facial"],
       p: "Consultar",
